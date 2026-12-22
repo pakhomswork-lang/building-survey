@@ -73,9 +73,11 @@ async function scan(projectId: string, root: FileSystemDirectoryHandle) {
     for await (const entry of dir.values()) {
       if (entry.kind === 'directory') {
         await walk(entry, prefix + entry.name + '/')
-      } else if (!index.has(entry.name)) {
-        // одно и то же фото в двух папках — берём первое
-        index.set(entry.name, { handle: entry, path: prefix + entry.name })
+      } else {
+        // После распаковки архива узнаём оригинал по имени за номером точки и кадра.
+        const name = entry.name.replace(/^Т\d{4,}_\d{4,}_(?=[a-z0-9]{2,5}_\d{8}_\d{6}_[a-z0-9]{4}\.)/i, '')
+        if (index.has(name)) continue
+        index.set(name, { handle: entry, path: prefix + entry.name })
         if (index.size - lastShown >= 200) {
           lastShown = index.size
           setState(projectId, { status: 'scanning', name: root.name, files: index.size })

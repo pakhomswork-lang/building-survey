@@ -5,7 +5,9 @@ import { ensureFolderThumb, useFolderFile } from './pcFolder'
 import { useObjectUrl } from './useObjectUrl'
 
 /** Превью фото из базы или из папки с фото на компьютере (Р-39). */
-export function PhotoThumb({ fileName, size, radius = 6 }: { fileName: string; size: number | string; radius?: number }) {
+export function PhotoThumb({ fileName, size, radius = 6, fit = 'cover' }: {
+  fileName: string; size: number | string; radius?: number; fit?: 'cover' | 'contain'
+}) {
   // null — файла нет в этом телефоне: фото снял другой участник (Р-13, Р-38)
   const thumb = useLiveQuery(
     async () => (await db.photoFiles.get(fileName))?.thumb ?? (await db.folderThumbs.get(fileName))?.thumb ?? null,
@@ -27,7 +29,7 @@ export function PhotoThumb({ fileName, size, radius = 6 }: { fileName: string; s
           {inFolder ? '…' : fileName.split('_')[0]}
         </div>
       )}
-      {url && <img src={url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />}
+      {url && <img src={url} alt="" style={{ width: '100%', height: '100%', objectFit: fit, display: 'block' }} />}
     </div>
   )
 }

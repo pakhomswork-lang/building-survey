@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
+import { ArchiveButton } from './ArchiveButton'
 import { DeleteSheetDialog } from './DeleteSheetDialog'
 import { db, deleteProject, renameProject } from './db'
 import { FolderStatus } from './FolderStatus'
@@ -118,6 +119,7 @@ export function ProjectScreen({ projectId, onBack }: { projectId: string; onBack
           </div>
           <Icon name="right" />
         </button>
+        {(counts?.photos ?? 0) > 0 && <ArchiveButton project={project} />}
         <button className="item" onClick={() => navigate({ screen: 'lists', projectId })}>
           <Icon name="file" />
           <div className="grow">
