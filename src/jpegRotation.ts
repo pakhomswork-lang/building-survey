@@ -1,4 +1,4 @@
-// Поворот только экспортной копии JPEG. Сжатые пиксели камеры не меняем.
+// Поворот нового снимка или экспортной копии JPEG. Сжатые пиксели камеры не меняем.
 // Для отражённых снимков также сохраняем отражение.
 const clockwise = [6, 6, 7, 8, 5, 2, 3, 4, 1]
 
@@ -38,8 +38,34 @@ export async function rotateJpeg(blob: Blob, turns: number): Promise<Blob> {
         head.setUint16(tag + 10, 0, le)
         return new Blob([new Uint8Array(head.buffer, 0, tag + 12), blob.slice(tag + 12)], { type: 'image/jpeg' })
       }
-      // Не добавляем второй EXIF поверх уже существующего.
-      throw invalid
+      // В EXIF нет Orientation. Добавляем расширенную копию IFD0 в конец сегмента:
+      // смещения существующих данных и ссылки на остальные каталоги остаются верными.
+      const next = dir + 2 + count * 12
+      const padding = (end - tiff) % 2
+      const extra = padding + 2 + (count + 1) * 12 + 4
+      if (next + 4 > end || length + extra > 0xffff) throw invalid
+      const added = new DataView(new ArrayBuffer(extra))
+      added.setUint16(padding, count + 1, le)
+      let out = padding + 2
+      let inserted = false
+      for (let tag = dir + 2; tag <= next; tag += 12) {
+        if (!inserted && (tag === next || head.getUint16(tag, le) > 0x0112)) {
+          added.setUint16(out, 0x0112, le)
+          added.setUint16(out + 2, 3, le)
+          added.setUint32(out + 4, 1, le)
+          added.setUint16(out + 8, rotate(1), le)
+          inserted = true
+          out += 12
+        }
+        if (tag < next) {
+          new Uint8Array(added.buffer, out, 12).set(new Uint8Array(head.buffer, tag, 12))
+          out += 12
+        }
+      }
+      added.setUint32(out, head.getUint32(next, le), le)
+      head.setUint16(pos + 2, length + extra)
+      head.setUint32(tiff + 4, end - tiff + padding, le)
+      return new Blob([new Uint8Array(head.buffer, 0, end), added, blob.slice(end)], { type: 'image/jpeg' })
     }
     pos = end
   }

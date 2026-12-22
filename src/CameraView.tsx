@@ -3,6 +3,7 @@ import { PHOTO_TYPES, type PhotoType } from './db'
 import { Icon } from './Icon'
 import { typeColor } from './typeColor'
 import { useObjectUrl } from './useObjectUrl'
+import { orientShot, useCameraOrientation } from './cameraOrientation'
 
 // Встроенная камера (Р-20, Р-61). Кадр из видео нужен только без поддержки фотосъёмки.
 
@@ -85,6 +86,7 @@ export function CameraView({
   onClose: () => void
 }) {
   const videoRef = useRef<HTMLVideoElement>(null)
+  const readTurn = useCameraOrientation()
   const trackRef = useRef<MediaStreamTrack | null>(null)
   // undefined — подготовка, null — доступен только видеопоток.
   const [camera, setCamera] = useState<StillCamera | null>()
@@ -146,6 +148,7 @@ export function CameraView({
 
   async function shoot() {
     if (capturing || !trackRef.current || camera === undefined) return
+    const turn = readTurn()
     setError(null)
     setCapturing(true)
     try {
@@ -166,6 +169,11 @@ export function CameraView({
       setFlash(true)
       setTimeout(() => setFlash(false), 150)
       navigator.vibrate?.(40)
+      try {
+        blob = await orientShot(blob, turn)
+      } catch {
+        setError('Не удалось повернуть фото. Сохраняем исходный снимок.')
+      }
       setShots(n => n + 1)
       setResolution('')
       setLast(blob)
