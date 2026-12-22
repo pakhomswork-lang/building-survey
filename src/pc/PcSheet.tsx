@@ -1,3 +1,5 @@
+import { OpeningSymbols } from '../OpeningSymbols'
+import { useOpeningPlan } from '../OpeningPlan'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import { db, type List, type Photo } from '../db'
@@ -33,6 +35,7 @@ const CLICK_MOVE = 4
 const HANDLE_PX = 9
 
 export function PcSheet({
+  openingMode = false,
   sheetId,
   match,
   selectedId,
@@ -46,6 +49,7 @@ export function PcSheet({
   showRooms = false,
   markList = null,
 }: {
+  openingMode?: boolean
   sheetId: string
   /** Отбор фото: на листе остаются точки, где есть подходящие фото. null — все точки. */
   match: ((photo: Photo) => boolean) | null
@@ -72,6 +76,7 @@ export function PcSheet({
   const photos = useLiveQuery(async () => (await db.photos.where('sheetId').equals(sheetId).toArray()).filter(p => !p.deleted), [sheetId])
   const rooms = useLiveQuery(() => roomsOfSheet(sheetId), [sheetId])
   // отметки выбранного списка (шаг 25, Р-56)
+  const plan = useOpeningPlan(sheet?.projectId, sheetId)
   const listMode = !!markList && !roomMode
   const marks = useLiveQuery(() => (markList ? marksOfSheet(sheetId, markList.id) : Promise.resolve([])), [sheetId, markList?.id])
   const [itemId, setItemId] = useState<string | null>(null)
@@ -410,6 +415,12 @@ export function PcSheet({
     drag.current = null
     setDragging(false)
     if (!d || d.moved || d.button !== 0) return
+    if (openingMode) {
+      if (plan.inspect(d.target)) return
+      const p = sheetPos(e)
+      if (p) void plan.place(p[0], p[1])
+      return
+    }
     if (listMode && markList) {
       // щелчок по отметке — открыть её, мимо — поставить новую отметку выбранной позиции
       const hit = (d.target as HTMLElement).closest?.('[data-mark-id]')
@@ -584,6 +595,7 @@ export function PcSheet({
                 </div>
               )
             })}
+          {openingMode && <OpeningSymbols openings={plan.openings} sheetId={sheetId} />}
           {listMode &&
             marks?.map(m => (
               <div
@@ -617,7 +629,7 @@ export function PcSheet({
                   ...({ '--ring': ringBackground(photosOf(p.id)) } as CSSProperties),
                   cursor: 'pointer',
                   // в режиме «Помещения» точки бледные и не нажимаются
-                  ...(roomMode || listMode ? { opacity: 0.35, pointerEvents: 'none' as const } : null),
+                  ...(roomMode || listMode || openingMode ? { opacity: 0.35, pointerEvents: 'none' as const } : null),
                 }}
               >
                 <span style={{ fontSize: Math.round(size * 0.5) }}>{n}</span>
@@ -633,6 +645,7 @@ export function PcSheet({
       )}
 
       {/* отметки: позиции списка и выбранная отметка (шаг 25) */}
+      {openingMode && plan.controls}
       {listMode && markList && (
         <div className="pc-room-bar" onPointerDown={e => e.stopPropagation()}>
           {markList.items.map((it, i) => (

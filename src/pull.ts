@@ -9,7 +9,7 @@
 // остаётся более поздняя правка (Р-14).
 
 import type { EntityTable } from 'dexie'
-import { db, type List, type ListItem, type ListTemplate, type Mark, type Photo, type PhotoType, type Point, type Project, type Room, type Sheet, type SyncFields } from './db'
+import { db, type List, type ListItem, type ListTemplate, type Mark, type Opening, type Photo, type PhotoType, type Point, type Project, type Room, type Sheet, type SyncFields } from './db'
 import { sheetImageFromBlob } from './sheetImport'
 import { refreshPeople } from './people'
 import { supabase } from './supabase'
@@ -97,6 +97,11 @@ const toRoom = (r: Row): Room => ({
 })
 const toItems = (v: unknown): ListItem[] => (Array.isArray(v) ? (v as ListItem[]) : [])
 const toList = (r: Row): List => ({ ...common(r), projectId: String(r.project_id), name: String(r.name ?? ''), items: toItems(r.items) })
+const toOpening = (r: Row): Opening => ({
+  ...common(r), projectId: String(r.project_id), number: String(r.number),
+  floor: String(r.floor), vertical: Boolean(r.vertical),
+  layers: r.layers as Opening['layers'], places: r.places as Opening['places'],
+})
 const toMark = (r: Row): Mark => ({
   ...common(r),
   projectId: String(r.project_id),
@@ -183,6 +188,7 @@ async function pullOnce(userId: string) {
   const sheets = await fetchChanged('sheets')
   const rooms = await fetchChanged('rooms')
   const lists = await fetchChangedIfExists('lists')
+  const openings = await fetchChangedIfExists('openings')
   const marks = await fetchChangedIfExists('marks')
   const templates = await fetchChangedIfExists('list_templates')
   const points = await fetchChanged('points')
@@ -192,6 +198,7 @@ async function pullOnce(userId: string) {
   const changedSheets = await applyRows(db.sheets, sheets.rows, toSheet)
   await applyRows(db.rooms, rooms.rows, toRoom)
   await applyRows(db.lists, lists.rows, toList)
+  await applyRows(db.openings, openings.rows, toOpening)
   await applyRows(db.marks, marks.rows, toMark)
   await applyRows(db.listTemplates, templates.rows, toTemplate)
   await applyRows(db.points, points.rows, toPoint)
@@ -206,6 +213,7 @@ async function pullOnce(userId: string) {
   await saveCursor('sheets', sheets.cursor)
   await saveCursor('rooms', rooms.cursor)
   await saveCursor('lists', lists.cursor)
+  await saveCursor('openings', openings.cursor)
   await saveCursor('marks', marks.cursor)
   await saveCursor('list_templates', templates.cursor)
   await saveCursor('points', points.cursor)
@@ -265,6 +273,10 @@ export function startAutoPull(): () => void {
     if (status === 'SUBSCRIBED') kick()
   })
 
+  // Отдельный канал сохраняет обновление остальных таблиц до запуска 08_openings.sql.
+  const openings = supabase.channel('opening-changes')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'openings' }, () => kick())
+    .subscribe()
   const onOnline = () => kick(500)
   const onVisible = () => {
     if (document.visibilityState === 'visible') kick()
@@ -278,6 +290,7 @@ export function startAutoPull(): () => void {
     clearInterval(fallback)
     window.removeEventListener('online', onOnline)
     document.removeEventListener('visibilitychange', onVisible)
+    supabase.removeChannel(openings)
     supabase.removeChannel(channel)
   }
 }

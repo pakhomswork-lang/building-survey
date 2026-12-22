@@ -16,13 +16,14 @@ import { PcPhotoGrid, PcPhotoPreview, type GridSize } from './PcPhotoGrid'
 import { PcSheet } from './PcSheet'
 import { PcRoomPanel } from './PcRoomPanel'
 import { PcRoomTable } from './PcRoomTable'
+import { OpeningsPanel } from '../OpeningsPanel'
 import { ListsPanel } from '../ListsPanel'
 import { listsOfProject } from '../lists'
 import { canEditRooms, pointRoomText, roomOfPoint, roomsOfProject, roomTitle, setPointRoom } from '../rooms'
 import { buildPhotoCsv, csvFileName, saveTextFile } from './exportPhotos'
 import { attachPdf, removePdf } from './sheetPdf'
 
-type Mode = 'plan' | 'grid' | 'rooms' | 'lists'
+type Mode = 'plan' | 'grid' | 'rooms' | 'lists' | 'openings'
 
 /**
  * Экран объекта на компьютере (Р-40, Р-41). Два вида:
@@ -79,6 +80,7 @@ export function PcProject({ projectId }: { projectId: string }) {
   const myIds = useLiveQuery(() => getMyIds(), [])
   // отметки на плане (шаг 25): по какому списку
   const lists = useLiveQuery(() => listsOfProject(projectId), [projectId])
+  const [openingMode, setOpeningMode] = useState(false)
   const [markListId, setMarkListId] = useState<string | null>(null)
 
   // номер точки на листе — по порядку постановки, как на самом листе
@@ -196,6 +198,7 @@ export function PcProject({ projectId }: { projectId: string }) {
           <button className={mode === 'lists' ? 'on' : ''} onClick={() => setMode('lists')}>
             Списки
           </button>
+          <button className={mode === 'openings' ? 'on' : ''} onClick={() => setMode('openings')}>Вскрытия</button>
         </div>
         {mode === 'plan' && (
           <nav className="pc-sheets">
@@ -242,7 +245,9 @@ export function PcProject({ projectId }: { projectId: string }) {
       </aside>
 
       <section className="pc-main">
-        {mode === 'lists' ? (
+        {mode === 'openings' ? (
+          <div className="pc-lists"><OpeningsPanel projectId={projectId} /></div>
+        ) : mode === 'lists' ? (
           <div className="pc-lists">
             <ListsPanel owner={{ kind: 'project', projectId }} />
           </div>
@@ -267,6 +272,7 @@ export function PcProject({ projectId }: { projectId: string }) {
               canEdit={mayEditRooms}
               onShow={r => {
                 setMode('plan')
+                setOpeningMode(false)
                 setChosenSheet(r.sheetId)
                 setSelectedPoint(null)
                 setRoomMode(true)
@@ -290,6 +296,7 @@ export function PcProject({ projectId }: { projectId: string }) {
                 className={'chip' + (roomMode ? ' on' : '')}
                 title="Показать помещения листа; рисовать и править их может создатель объекта"
                 onClick={() => {
+                  setOpeningMode(false)
                   setRoomMode(!roomMode)
                   setRoomId(null)
                   setEditId(null)
@@ -298,12 +305,20 @@ export function PcProject({ projectId }: { projectId: string }) {
               >
                 Помещения
               </button>
+              <button className={'chip' + (openingMode ? ' on' : '')} onClick={() => {
+                setOpeningMode(!openingMode)
+                setRoomMode(false)
+                setEditId(null)
+                setMarkListId(null)
+                setSelectedPoint(null)
+              }}>Вскрытия</button>
               {!!lists?.length && (
                 <select
                   className={'pc-mark-select' + (markListId ? ' on' : '')}
                   value={markListId ?? ''}
                   title="Ставить отметки по своему списку: щелчок по листу — отметка выбранной позиции"
                   onChange={e => {
+                    setOpeningMode(false)
                     setMarkListId(e.target.value || null)
                     if (e.target.value) {
                       setRoomMode(false)
@@ -354,6 +369,7 @@ export function PcProject({ projectId }: { projectId: string }) {
                 canEditRooms={mayEditRooms}
                 editId={editId}
                 showRooms={showRooms}
+                openingMode={openingMode && !roomMode}
                 markList={lists?.find(l => l.id === markListId) ?? null}
                 onEditDone={() => {
                   setRoomId(editId)
@@ -364,7 +380,7 @@ export function PcProject({ projectId }: { projectId: string }) {
               <p className="pc-muted pc-center">В объекте нет листов.</p>
             )}
             <div className="pc-hint">
-              {markListId
+              {openingMode && !roomMode ? 'Щелчок по листу — поставить обозначение · щелчок по обозначению — открыть разрез' : markListId
                 ? 'Щелчок по листу — отметка выбранной позиции · щелчок по отметке — сменить позицию или удалить · правый щелчок по отметке — удалить'
                 : roomMode
                 ? 'Колесо — приблизить · тащить мышью — двигать лист · щелчок по помещению — его поля'
@@ -386,12 +402,16 @@ export function PcProject({ projectId }: { projectId: string }) {
       </section>
 
       <aside className="pc-right">
-        {mode === 'lists' ? (
+        {mode === 'openings' ? (
+          <p className="pc-muted">Чтобы указать место вскрытия, откройте «План» и нажмите «Вскрытия» на листе.</p>
+        ) : mode === 'lists' ? (
           <p className="pc-muted">
             Списки видит вся бригада, править может любой участник. Готовые списки можно взять из шаблонов: <a href="#/templates">шаблоны списков</a>.
           </p>
         ) : mode === 'rooms' ? (
           <p className="pc-muted">«На плане» в строке — открыть помещение на листе.</p>
+        ) : mode === 'plan' && openingMode && !roomMode ? (
+          <p className="pc-muted">Выберите вскрытие внизу плана. Нажмите на синий квадрат, чтобы посмотреть разрез или снять отметку.</p>
         ) : mode === 'plan' && roomMode ? (
           roomId && !editId ? (
             <PcRoomPanel roomId={roomId} canEdit={mayEditRooms} onEditContour={() => setEditId(roomId)} onClose={() => setRoomId(null)} />

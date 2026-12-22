@@ -12,6 +12,8 @@ import { snapPoint } from './roomSnap'
 import { createMark, deleteMark, listsOfProject, marksOfSheet, setMarkItem } from './lists'
 import { markerSize, ringBackground } from './markers'
 import { typeColor } from './typeColor'
+import { OpeningSymbols } from './OpeningSymbols'
+import { useOpeningPlan } from './OpeningPlan'
 import { usePanZoom, type Tap } from './usePanZoom'
 import { useObjectUrl } from './useObjectUrl'
 
@@ -96,6 +98,8 @@ export function SheetViewer({ sheetId, onBack }: { sheetId: string; onBack: () =
 
   // режим «Списки» (шаг 25, Р-56): отметки одного списка, тык по плану ставит отметку выбранной позиции
   const lists = useLiveQuery(() => (sheet ? listsOfProject(sheet.projectId) : Promise.resolve([])), [sheet?.projectId])
+  const plan = useOpeningPlan(sheet?.projectId, sheetId)
+  const [openingMode, setOpeningMode] = useState(false)
   const [listId, setListId] = useState<string | null>(null)
   const [choosingList, setChoosingList] = useState(false)
   const [itemId, setItemId] = useState<string | null>(null)
@@ -131,7 +135,7 @@ export function SheetViewer({ sheetId, onBack }: { sheetId: string; onBack: () =
   const placeMark = sheet && activeList && activeItem
     ? (x: number, y: number) => createMark(sheet.projectId, sheet.id, activeList.id, activeItem.id, x, y)
     : undefined
-  const { t, lens, zoomBy, centerOn, handlers } = usePanZoom(viewportRef, content, maxScale, tap => tapRef.current(tap), drawing || editing, placeMark)
+  const { t, lens, zoomBy, centerOn, handlers } = usePanZoom(viewportRef, content, maxScale, tap => tapRef.current(tap), drawing || editing, openingMode && plan.active ? plan.place : placeMark)
 
   // где на листе сейчас прицел (середина экрана), в процентах листа
   const rawAim: [number, number] | null =
@@ -239,6 +243,10 @@ export function SheetViewer({ sheetId, onBack }: { sheetId: string; onBack: () =
   }
 
   async function handleTap(tap: Tap) {
+    if (openingMode) {
+      plan.inspect(tap.target)
+      return
+    }
     if (listMode && activeList) {
       // нажали на отметку (или рядом) — открыть её, иначе поставить новую
       const hitEl = (tap.target as HTMLElement | null)?.closest?.('[data-mark-id]')
@@ -384,7 +392,7 @@ export function SheetViewer({ sheetId, onBack }: { sheetId: string; onBack: () =
             </span>
           </button>
         </div>
-        {!selected && !roomMode && !listMode && (
+        {!selected && !roomMode && !listMode && !openingMode && (
           <div className="chips">
             <button className={'chip' + (filter === 'all' ? ' on' : '')} onClick={() => setFilter('all')}>
               Все <em>{photos?.length ?? 0}</em>
@@ -464,6 +472,13 @@ export function SheetViewer({ sheetId, onBack }: { sheetId: string; onBack: () =
             <button onClick={() => setListId(null)}>Выйти</button>
           </div>
         )}
+        {openingMode && <>
+          <div className="hint-bar">
+            <span style={{ flex: 1 }}>{plan.active ? 'Удерживайте план и наведите лупу' : 'Нажмите на обозначение вскрытия'}</span>
+            <button onClick={() => setOpeningMode(false)}>Выйти</button>
+          </div>
+          {plan.controls}
+        </>}
         {adding && (
           <div className="hint-bar">
             <span style={{ flex: 1 }}>Нажмите на план там, где поставить точку</span>
@@ -474,7 +489,7 @@ export function SheetViewer({ sheetId, onBack }: { sheetId: string; onBack: () =
         <div
           ref={viewportRef}
           {...handlers}
-          onContextMenu={listMode ? e => e.preventDefault() : undefined}
+          onContextMenu={listMode || openingMode ? e => e.preventDefault() : undefined}
           style={{ position: 'absolute', inset: 0, overflow: 'hidden', touchAction: 'none', cursor: adding ? 'crosshair' : 'grab', background: drawing || editing ? '#e9ecef' : undefined }}
         >
           {content && url && (
@@ -619,6 +634,7 @@ export function SheetViewer({ sheetId, onBack }: { sheetId: string; onBack: () =
                   )
                 })}
               {/* отметки выбранного списка (шаг 25) */}
+              {openingMode && <OpeningSymbols openings={plan.openings} sheetId={sheetId} scale={t.s} />}
               {listMode &&
                 marks?.map(m => {
                   const item = activeList!.items.find(i => i.id === m.itemId)
@@ -641,7 +657,7 @@ export function SheetViewer({ sheetId, onBack }: { sheetId: string; onBack: () =
                   className={'marker' + (p.id === selectedId ? ' on' : '') + (other ? ' other' : '')}
                   style={{
                     // в режиме «Помещения» точки бледные и не нажимаются
-                    ...(roomMode || listMode ? { opacity: 0.35, pointerEvents: 'none' as const } : null),
+                    ...(roomMode || listMode || openingMode ? { opacity: 0.35, pointerEvents: 'none' as const } : null),
                     left: `${p.x}%`,
                     top: `${p.y}%`,
                     width: size,
@@ -666,7 +682,7 @@ export function SheetViewer({ sheetId, onBack }: { sheetId: string; onBack: () =
           )}
         </div>
 
-        {lens && vp && content && url && listMode && (
+        {lens && vp && content && url && (listMode || openingMode) && (
           <div aria-hidden="true" className="mark-lens" style={{
             left: Math.max(52, Math.min(vp.w - 52, lens.x)),
             top: Math.max(52, Math.min(vp.h - 52, lens.y < 125 ? lens.y + 78 : lens.y - 78)),
@@ -685,8 +701,12 @@ export function SheetViewer({ sheetId, onBack }: { sheetId: string; onBack: () =
 
         {!selected && !adding && (
           <>
-            {!roomMode && !listMode && (mayEditRooms || !!rooms?.length || !!lists?.length) && (
+            {!roomMode && !listMode && !openingMode && (
               <div className="room-mode-btns">
+                <button className="chip" onClick={() => {
+                  if (plan.openings.length) setOpeningMode(true)
+                  else location.hash = '/openings/' + sheet?.projectId
+                }}>Вскрытия</button>
                 {(mayEditRooms || !!rooms?.length) && (
                   <button className="chip" onClick={() => setRoomMode(true)}>
                     Помещения{rooms?.length ? <em>{rooms.length}</em> : null}
@@ -730,7 +750,7 @@ export function SheetViewer({ sheetId, onBack }: { sheetId: string; onBack: () =
                 {activeList.items.length === 0 && <span className="muted">В списке нет позиций. Добавьте их в «Списки» объекта.</span>}
               </div>
             )}
-            {!roomMode && !listMode && (
+            {!roomMode && !listMode && !openingMode && (
               <button className="add-point" onClick={() => setAdding(true)}>
                 <Icon name="pin" />
                 Поставить точку

@@ -128,6 +128,14 @@ export function ProjectScreen({ projectId, onBack }: { projectId: string; onBack
           </div>
           <Icon name="right" />
         </button>
+        <button className="item" onClick={() => navigate({ screen: 'openings', projectId })}>
+          <Icon name="file" />
+          <div className="grow">
+            <b>Вскрытия</b>
+            <small>Слои, размеры и разрезы конструкций</small>
+          </div>
+          <Icon name="right" />
+        </button>
         <TeamStatus projectId={projectId} />
         {/* на компьютере фото не снимают, а ищут в папке с фото объекта (Р-39) */}
         {isComputer ? <PcFolderStatus projectId={projectId} /> : <FolderStatus projectId={projectId} />}

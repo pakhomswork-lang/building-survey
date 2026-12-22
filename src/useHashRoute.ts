@@ -8,6 +8,7 @@ export type Route =
   | { screen: 'project'; projectId: string }
   | { screen: 'photos'; projectId: string }
   | { screen: 'sheet'; sheetId: string }
+  | { screen: 'openings'; projectId: string }
   /** Свои списки объекта (шаг 24). */
   | { screen: 'lists'; projectId: string }
   /** Шаблоны списков (шаг 24). */
@@ -21,6 +22,7 @@ function parse(hash: string): Route {
   if (screen === 'photos' && id) return { screen: 'photos', projectId: id }
   if (screen === 'sheet' && id) return { screen: 'sheet', sheetId: id }
   if (screen === 'join' && id) return { screen: 'join', token: id }
+  if (screen === 'openings' && id) return { screen, projectId: id }
   if (screen === 'lists' && id) return { screen: 'lists', projectId: id }
   if (screen === 'templates') return { screen: 'templates' }
   return { screen: 'projects' }
@@ -31,6 +33,7 @@ export function navigate(route: Route) {
   else if (route.screen === 'photos') location.hash = `/photos/${route.projectId}`
   else if (route.screen === 'sheet') location.hash = `/sheet/${route.sheetId}`
   else if (route.screen === 'join') location.hash = `/join/${route.token}`
+  else if (route.screen === 'openings') location.hash = `/openings/${route.projectId}`
   else if (route.screen === 'lists') location.hash = `/lists/${route.projectId}`
   else if (route.screen === 'templates') location.hash = '/templates'
   else location.hash = '/'

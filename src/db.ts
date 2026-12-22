@@ -6,6 +6,7 @@
 // - файлы (картинка листа, сами фото) — только на этом устройстве, на сервер
 //   не уходят (Р-13).
 
+import type { Layer } from './materials'
 import Dexie, { type EntityTable } from 'dexie'
 
 /** Поля, которые есть у каждой синхронизируемой записи. */
@@ -101,6 +102,16 @@ export interface List extends SyncFields {
   items: ListItem[]
 }
 
+/** Послойное вскрытие и его обозначения на листах объекта. */
+export interface Opening extends SyncFields {
+  projectId: string
+  number: string
+  floor: string
+  vertical: boolean
+  layers: Layer[]
+  places: { id: string; sheetId: string; x: number; y: number }[]
+}
+
 /** Отметка на плане: одна позиция одного списка, без номера и фото (шаг 25). */
 export interface Mark extends SyncFields {
   projectId: string
@@ -180,6 +191,7 @@ export const db = new Dexie('building-survey') as Dexie & {
   sheetPdfs: EntityTable<SheetPdf, 'sheetId'>
   rooms: EntityTable<Room, 'id'>
   lists: EntityTable<List, 'id'>
+  openings: EntityTable<Opening, 'id'>
   marks: EntityTable<Mark, 'id'>
   listTemplates: EntityTable<ListTemplate, 'id'>
 }
@@ -221,6 +233,8 @@ db.version(6).stores({
   marks: 'id, projectId, sheetId, listId, updatedAt',
   listTemplates: 'id, updatedAt',
 })
+
+db.version(7).stores({ openings: 'id, projectId, updatedAt' })
 
 /** id пользователя этого устройства. Создаётся один раз при первом запуске. */
 export async function getUserId(): Promise<string> {
@@ -279,10 +293,10 @@ export async function newRecordFields(): Promise<SyncFields> {
 export async function adoptDeviceRecords(projectId: string, accountId: string) {
   const deviceId = await getUserId()
   if (deviceId === accountId) return
-  await db.transaction('rw', [db.projects, db.sheets, db.points, db.photos, db.rooms, db.lists, db.marks], async () => {
+  await db.transaction('rw', [db.projects, db.sheets, db.points, db.photos, db.rooms, db.lists, db.marks, db.openings], async () => {
     const project = await db.projects.get(projectId)
     if (project?.authorId === deviceId) await db.projects.update(projectId, { authorId: accountId })
-    for (const table of [db.sheets, db.points, db.photos, db.rooms, db.lists, db.marks] as const) {
+    for (const table of [db.sheets, db.points, db.photos, db.rooms, db.lists, db.marks, db.openings] as const) {
       await (table as typeof db.sheets)
         .where('projectId')
         .equals(projectId)
@@ -370,9 +384,9 @@ export async function deleteSheet(sheetId: string) {
 }
 
 export async function deleteProject(projectId: string) {
-  await db.transaction('rw', [db.projects, db.sheets, db.sheetImages, db.points, db.photos, db.photoFiles, db.rooms, db.lists, db.marks], async () => {
+  await db.transaction('rw', [db.projects, db.sheets, db.sheetImages, db.points, db.photos, db.photoFiles, db.rooms, db.lists, db.marks, db.openings], async () => {
     await db.projects.update(projectId, deletedNow())
-    for (const table of [db.lists, db.marks] as const) {
+    for (const table of [db.lists, db.marks, db.openings] as const) {
       const keys = await (table as typeof db.lists).where('projectId').equals(projectId).primaryKeys()
       await (table as typeof db.lists).bulkUpdate(keys.map(key => ({ key, changes: deletedNow() })))
     }

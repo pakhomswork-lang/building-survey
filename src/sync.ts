@@ -8,7 +8,7 @@
 
 import { liveQuery } from 'dexie'
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { adoptDeviceRecords, db, getAccountId, getMyIds, type List, type ListTemplate, type Mark, type Photo, type Point, type Project, type Room, type Sheet, type SheetImage, type SyncFields } from './db'
+import { adoptDeviceRecords, db, getAccountId, getMyIds, type List, type ListTemplate, type Mark, type Opening, type Photo, type Point, type Project, type Room, type Sheet, type SheetImage, type SyncFields } from './db'
 import { adoptDeviceTemplates } from './lists'
 import { explainNetwork, supabase } from './supabase'
 
@@ -29,6 +29,7 @@ interface Pending {
   rooms: Room[]
   lists: List[]
   marks: Mark[]
+  openings: Opening[]
   points: Point[]
   photos: Photo[]
 }
@@ -36,11 +37,12 @@ interface Pending {
 /** Что из объекта ждёт отправки. myIds — аккаунт и id телефона (записи, сделанные без входа). */
 async function pendingIn(project: Project, myIds: Set<string>): Promise<Pending> {
   const mine = (r: SyncFields) => myIds.has(r.authorId)
-  const [sheets, rooms, lists, marks, points, photos] = await Promise.all([
+  const [sheets, rooms, lists, marks, openings, points, photos] = await Promise.all([
     db.sheets.where('projectId').equals(project.id).toArray(),
     db.rooms.where('projectId').equals(project.id).toArray(),
     db.lists.where('projectId').equals(project.id).toArray(),
     db.marks.where('projectId').equals(project.id).toArray(),
+    db.openings.where('projectId').equals(project.id).toArray(),
     db.points.where('projectId').equals(project.id).toArray(),
     db.photos.where('projectId').equals(project.id).toArray(),
   ])
@@ -51,12 +53,13 @@ async function pendingIn(project: Project, myIds: Set<string>): Promise<Pending>
     // списки и отметки правит любой участник (Р-48): отправляем и правки чужих
     lists: lists.filter(waits),
     marks: marks.filter(waits),
+    openings: openings.filter(o => mine(o) && waits(o)),
     points: points.filter(p => mine(p) && waits(p)),
     photos: photos.filter(p => mine(p) && waits(p)),
   }
 }
 
-const countOf = (p: Pending) => (p.project ? 1 : 0) + p.sheets.length + p.rooms.length + p.lists.length + p.marks.length + p.points.length + p.photos.length
+const countOf = (p: Pending) => (p.project ? 1 : 0) + p.sheets.length + p.rooms.length + p.lists.length + p.marks.length + p.openings.length + p.points.length + p.photos.length
 
 /** Сколько записей объекта ждёт отправки. Для строки на экране объекта. */
 export async function countPending(projectId: string): Promise<number> {
@@ -103,6 +106,10 @@ const roomRow = (r: Room) => ({
   comment: r.comment,
 })
 const listRow = (l: List) => ({ ...common(l), project_id: l.projectId, name: l.name, items: l.items })
+const openingRow = (o: Opening) => ({
+  ...common(o), project_id: o.projectId, number: o.number, floor: o.floor,
+  vertical: o.vertical, layers: o.layers, places: o.places,
+})
 const markRow = (m: Mark) => ({
   ...common(m),
   project_id: m.projectId,
@@ -128,6 +135,7 @@ function explain(message: string): string {
   const m = message.toLowerCase()
   if (m.includes('failed to fetch') || m.includes('network') || m.includes('load failed') || m.includes('сервер не отвечает'))
     return explainNetwork(message)
+  if (m.includes('openings') && m.includes('schema cache')) return 'Вскрытия сохранены на устройстве. Для синхронизации нужен скрипт 08_openings.sql.'
   if (m.includes('row-level security')) return 'сервер не принял: нет прав'
   if (m.includes('jwt')) return 'вход устарел, войдите в аккаунт заново'
   return message
@@ -138,7 +146,7 @@ async function upsert(table: string, rows: object[]) {
   if (error) throw new Error(explain(error.message))
 }
 
-type SyncTable = typeof db.points | typeof db.photos | typeof db.projects | typeof db.rooms | typeof db.lists | typeof db.marks | typeof db.listTemplates
+type SyncTable = typeof db.points | typeof db.photos | typeof db.projects | typeof db.rooms | typeof db.lists | typeof db.marks | typeof db.openings | typeof db.listTemplates
 
 /** Отмечаем, что эта правка записи на сервере. Если запись успели поменять снова — не отмечаем. */
 async function markPushed(table: SyncTable, records: SyncFields[]) {
@@ -228,6 +236,7 @@ async function pushProjectData(projectId: string, accountId: string, errors: str
   }
   await pushRecords('rooms', db.rooms, p.rooms, roomRow, errors)
   await pushRecords('lists', db.lists, p.lists, listRow, errors)
+  await pushRecords('openings', db.openings, p.openings, openingRow, errors)
   await pushRecords('marks', db.marks, p.marks, markRow, errors)
   await pushRecords('points', db.points, p.points, pointRow, errors)
   await pushRecords('photos', db.photos, p.photos, photoRow, errors)

@@ -4,6 +4,7 @@ import { AccountForm } from './AccountForm'
 import { getUserProfile, setAccountId, type UserProfile } from './db'
 import { Icon } from './Icon'
 import { JoinScreen } from './JoinScreen'
+import { OpeningsPanel } from './OpeningsPanel'
 import { ListsPanel } from './ListsPanel'
 import { ProfileForm } from './ProfileForm'
 import { isComputer } from './pcFolder'
@@ -150,15 +151,15 @@ function App() {
         <ProjectScreen projectId={route.projectId} onBack={() => history.back()} />
       ) : route.screen === 'photos' ? (
         <ProjectPhotos projectId={route.projectId} onBack={() => history.back()} />
-      ) : route.screen === 'lists' || route.screen === 'templates' ? (
+      ) : route.screen === 'openings' || route.screen === 'lists' || route.screen === 'templates' ? (
         <>
           <div className="page-top">
             <button className="icon-btn" aria-label="Назад" onClick={() => history.back()}>
               <Icon name="back" />
             </button>
           </div>
-          <h1 className="page-title">{route.screen === 'lists' ? 'Списки' : 'Шаблоны списков'}</h1>
-          <ListsPanel owner={route.screen === 'lists' ? { kind: 'project', projectId: route.projectId } : { kind: 'templates' }} />
+          <h1 className="page-title">{route.screen === 'openings' ? 'Вскрытия' : route.screen === 'lists' ? 'Списки' : 'Шаблоны списков'}</h1>
+          {route.screen === 'openings' ? <OpeningsPanel projectId={route.projectId} /> : <ListsPanel owner={route.screen === 'lists' ? { kind: 'project', projectId: route.projectId } : { kind: 'templates' }} />}
         </>
       ) : (
         <>
