@@ -6,6 +6,7 @@ import { Icon } from './Icon'
 import { useProjectFolder } from './pcFolder'
 import { usePeople } from './people'
 import { PointPanel } from './PointPanel'
+import { useSheetCamera } from './useSheetCamera'
 import { RoomPanel } from './RoomPanel'
 import { canEditRooms, contourCenter, createRoom, roomAt, roomColor, roomsOfSheet, roomTitle, updateRoom, rectContour, midpoint, CLOSE_PX } from './rooms'
 import { snapPoint } from './roomSnap'
@@ -352,6 +353,7 @@ export function SheetViewer({ sheetId, onBack }: { sheetId: string; onBack: () =
 
   const selectedIndex = points?.findIndex(p => p.id === selectedId) ?? -1
   const selected = selectedIndex >= 0 ? points![selectedIndex] : null
+  const camera = useSheetCamera(selected?.id)
 
   const photosOf = (pointId: string) => photos?.filter(p => p.pointId === pointId) ?? []
   const typeCounts = TYPE_KEYS.map(type => ({ type, count: photos?.filter(p => p.type === type).length ?? 0 }))
@@ -391,6 +393,11 @@ export function SheetViewer({ sheetId, onBack }: { sheetId: string; onBack: () =
               {plural(points?.length ?? 0, 'точка', 'точки', 'точек')}, {photos?.length ?? 0} фото. {project?.name}
             </span>
           </button>
+          {camera.paused && (
+            <button className="chip" onClick={camera.stop} aria-label="Отключить камеру">
+              <Icon name="camera" size={16} /> Пауза · Отключить
+            </button>
+          )}
         </div>
         {!selected && !roomMode && !listMode && !openingMode && (
           <div className="chips">
@@ -907,6 +914,7 @@ export function SheetViewer({ sheetId, onBack }: { sheetId: string; onBack: () =
 
       {selected && (
         <PointPanel
+          session={camera}
           point={selected}
           number={selectedIndex + 1}
           photoType={photoType}

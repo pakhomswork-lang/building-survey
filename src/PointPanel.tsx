@@ -8,18 +8,20 @@ import { PhotoThumb } from './PhotoThumb'
 import { PhotoView } from './PhotoView'
 import { PointRoom } from './PointRoom'
 import { usePeople } from './people'
-import { getFolder, hasFolderPermission } from './photoFolder'
+import type { SheetCamera } from './useSheetCamera'
 import { savePhoto } from './photos'
 import { typeColor } from './typeColor'
 
 /** Выбранная точка: её фото сеткой и внизу панель съёмки (тип, встроенная камера, обычная камера). */
 export function PointPanel({
+  session,
   point,
   number,
   photoType,
   onPhotoTypeChange,
   onClose,
 }: {
+  session: SheetCamera
   point: Point
   number: number
   /** Тип выбирается на серию и сохраняется для следующих фото и точек (Р-11). */
@@ -53,15 +55,13 @@ export function PointPanel({
     }
   }
 
-  const [cameraOpen, setCameraOpen] = useState(false)
   const [openPhotoId, setOpenPhotoId] = useState<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [comment, setComment] = useState('')
 
-  function openCamera() {
-    setCameraOpen(true)
-    // нажатие на кнопку — удобный момент попросить доступ к папке, чтобы фото сразу туда писались
-    getFolder().then(folder => folder && hasFolderPermission(folder, true)).catch(() => {})
+  function openSystemCamera() {
+    session.stop()
+    camera.current?.click()
   }
 
   /** Снимок встроенной камеры: сохраняем в фоне, камера остаётся открытой. */
@@ -171,30 +171,28 @@ export function PointPanel({
           {PHOTO_TYPES[photoType].split(',')[0]}
           <Icon name="down" size={14} />
         </button>
-        <button className="go" onClick={openCamera}>
+        <button className="go" onClick={session.open}>
           <Icon name="camera" />
           <span>
             <b>Снять</b>
             <small>в точку {number}</small>
           </span>
         </button>
-        <button className="alt" aria-label="Обычная камера, лучше качество" disabled={saving} onClick={() => camera.current?.click()}>
+        <button className="alt" aria-label="Обычная камера, лучше качество" disabled={saving} onClick={openSystemCamera}>
           <Icon name="cameraAlt" size={18} />
           {saving ? 'Сохраняем' : 'Обычная'}
         </button>
       </div>
 
-      {cameraOpen && (
+      {session.source && (
         <CameraView
+          source={session.source}
           title={`Точка ${number}`}
           photoType={photoType}
           onPhotoTypeChange={onPhotoTypeChange}
           onShot={onCameraShot}
-          onSystemCamera={() => {
-            setCameraOpen(false)
-            camera.current?.click()
-          }}
-          onClose={() => setCameraOpen(false)}
+          onSystemCamera={openSystemCamera}
+          onClose={session.pause}
         />
       )}
       {openPhotoId && photos && (

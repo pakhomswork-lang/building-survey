@@ -68,6 +68,7 @@ async function takeStill(camera: StillCamera, onSizeRejected: () => void) {
 }
 
 export function CameraView({
+  source,
   title,
   photoType,
   onPhotoTypeChange,
@@ -75,6 +76,7 @@ export function CameraView({
   onSystemCamera,
   onClose,
 }: {
+  source: Promise<MediaStream>
   /** Куда снимаем, например «Точка 3». */
   title: string
   photoType: PhotoType
@@ -101,19 +103,16 @@ export function CameraView({
   const [zoom, setZoom] = useState<{ min: number; max: number; step: number; value: number } | null>(null)
 
   useEffect(() => {
-    let stream: MediaStream | null = null
     let cancelled = false
     ;(async () => {
+      let stream: MediaStream
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' }, width: { ideal: 4096 }, height: { ideal: 3072 } },
-          audio: false,
-        })
+        stream = await source
       } catch (e) {
         if (!cancelled) setError('Камера не открылась: ' + (e instanceof Error ? e.message : String(e)))
         return
       }
-      if (cancelled) return stream.getTracks().forEach(t => t.stop())
+      if (cancelled) return
       const track = stream.getVideoTracks()[0]
       trackRef.current = track
       const video = videoRef.current!
@@ -136,15 +135,15 @@ export function CameraView({
       if (cancelled) return
       setCamera(still)
       if (caps.zoom && caps.zoom.max > caps.zoom.min) {
-        setZoom({ min: caps.zoom.min, max: caps.zoom.max, step: caps.zoom.step ?? 0.1, value: caps.zoom.min })
+        const settings = track.getSettings() as MediaTrackSettings & { zoom?: number }
+        setZoom({ min: caps.zoom.min, max: caps.zoom.max, step: caps.zoom.step ?? 0.1, value: settings.zoom ?? caps.zoom.min })
       }
     })()
     return () => {
       cancelled = true
-      stream?.getTracks().forEach(t => t.stop())
       trackRef.current = null
     }
-  }, [])
+  }, [source])
 
   async function shoot() {
     if (capturing || !trackRef.current || camera === undefined) return
