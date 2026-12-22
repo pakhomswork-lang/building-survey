@@ -4,8 +4,7 @@ import { Icon } from './Icon'
 import { typeColor } from './typeColor'
 import { useObjectUrl } from './useObjectUrl'
 
-// Встроенная камера (Р-20): не закрывается после снимка, снимает в полном разрешении.
-// На Android в Chrome фото берём через ImageCapture, иначе (iPhone) — кадр из видео.
+// Встроенная камера (Р-20, Р-61). Кадр из видео нужен только без поддержки фотосъёмки.
 
 // ImageCapture есть в Chrome, но его нет в стандартных типах TypeScript
 interface ImageCaptureApi {
@@ -14,7 +13,58 @@ interface ImageCaptureApi {
 }
 declare const ImageCapture: { new (track: MediaStreamTrack): ImageCaptureApi } | undefined
 
-type CameraCaps = MediaTrackCapabilities & { zoom?: { min: number; max: number; step?: number } }
+type CameraCaps = MediaTrackCapabilities & {
+  zoom?: { min: number; max: number; step?: number }
+  focusMode?: string[]
+  exposureMode?: string[]
+  whiteBalanceMode?: string[]
+}
+
+interface StillCamera {
+  api: ImageCaptureApi
+  size?: { imageWidth: number; imageHeight: number }
+}
+
+async function prepareCamera(track: MediaStreamTrack): Promise<StillCamera | null> {
+  if (typeof ImageCapture === 'undefined') return null
+  let api: ImageCaptureApi
+  try {
+    api = new ImageCapture(track)
+    if (typeof api.takePhoto !== 'function') return null
+  } catch {
+    return null
+  }
+  // Некоторые камеры снимают фото, но не сообщают доступные размеры.
+  let timeout: ReturnType<typeof setTimeout> | undefined
+  try {
+    const caps = await Promise.race([
+      api.getPhotoCapabilities(),
+      new Promise<null>(resolve => { timeout = setTimeout(() => resolve(null), 2500) }),
+    ])
+    if (!caps) return { api }
+    const imageWidth = caps.imageWidth.max
+    const imageHeight = caps.imageHeight.max
+    if (imageWidth > 0 && imageHeight > 0) return { api, size: { imageWidth, imageHeight } }
+  } catch {
+    // Используем штатный размер фото.
+  } finally {
+    clearTimeout(timeout)
+  }
+  return { api }
+}
+
+async function takeStill(camera: StillCamera, onSizeRejected: () => void) {
+  if (camera.size) {
+    try {
+      return await camera.api.takePhoto(camera.size)
+    } catch (e) {
+      // Максимумы по двум осям иногда не образуют допустимую пару.
+      if (!(e instanceof Error) || !['NotSupportedError', 'OverconstrainedError', 'TypeError', 'UnknownError'].includes(e.name)) throw e
+      onSizeRejected()
+    }
+  }
+  return camera.api.takePhoto()
+}
 
 export function CameraView({
   title,
@@ -36,7 +86,9 @@ export function CameraView({
 }) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const trackRef = useRef<MediaStreamTrack | null>(null)
-  const captureRef = useRef<{ api: ImageCaptureApi; width: number; height: number } | null>(null)
+  // undefined — подготовка, null — доступен только видеопоток.
+  const [camera, setCamera] = useState<StillCamera | null>()
+  const [resolution, setResolution] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [capturing, setCapturing] = useState(false)
   const [flash, setFlash] = useState(false)
@@ -56,7 +108,7 @@ export function CameraView({
           audio: false,
         })
       } catch (e) {
-        setError('Камера не открылась: ' + (e instanceof Error ? e.message : String(e)))
+        if (!cancelled) setError('Камера не открылась: ' + (e instanceof Error ? e.message : String(e)))
         return
       }
       if (cancelled) return stream.getTracks().forEach(t => t.stop())
@@ -64,18 +116,23 @@ export function CameraView({
       trackRef.current = track
       const video = videoRef.current!
       video.srcObject = stream
-      await video.play().catch(() => {})
-
-      if (typeof ImageCapture !== 'undefined') {
-        try {
-          const api = new ImageCapture(track)
-          const caps = await api.getPhotoCapabilities()
-          captureRef.current = { api, width: caps.imageWidth.max, height: caps.imageHeight.max }
-        } catch {
-          // останемся на кадре из видео
-        }
+      try {
+        await video.play()
+      } catch {
+        if (!cancelled) setError('Не удалось запустить камеру. Откройте её заново.')
+        return
       }
+      if (cancelled) return
       const caps = (track.getCapabilities?.() ?? {}) as CameraCaps
+      const auto: Record<string, string> = {}
+      for (const key of ['focusMode', 'exposureMode', 'whiteBalanceMode'] as const) {
+        if (caps[key]?.includes('continuous')) auto[key] = 'continuous'
+      }
+      if (Object.keys(auto).length) await track.applyConstraints({ advanced: [auto] }).catch(() => {})
+      if (cancelled) return
+      const still = await prepareCamera(track)
+      if (cancelled) return
+      setCamera(still)
       if (caps.zoom && caps.zoom.max > caps.zoom.min) {
         setZoom({ min: caps.zoom.min, max: caps.zoom.max, step: caps.zoom.step ?? 0.1, value: caps.zoom.min })
       }
@@ -84,18 +141,17 @@ export function CameraView({
       cancelled = true
       stream?.getTracks().forEach(t => t.stop())
       trackRef.current = null
-      captureRef.current = null
     }
   }, [])
 
   async function shoot() {
-    if (capturing || !trackRef.current) return
+    if (capturing || !trackRef.current || camera === undefined) return
+    setError(null)
     setCapturing(true)
     try {
       let blob: Blob
-      const cap = captureRef.current
-      if (cap) {
-        blob = await cap.api.takePhoto({ imageWidth: cap.width, imageHeight: cap.height })
+      if (camera) {
+        blob = await takeStill(camera, () => setCamera({ api: camera.api }))
       } else {
         const video = videoRef.current!
         const canvas = document.createElement('canvas')
@@ -111,6 +167,7 @@ export function CameraView({
       setTimeout(() => setFlash(false), 150)
       navigator.vibrate?.(40)
       setShots(n => n + 1)
+      setResolution('')
       setLast(blob)
       onShot(blob, photoType)
     } catch (e) {
@@ -121,8 +178,15 @@ export function CameraView({
   }
 
   async function focusAt(e: MouseEvent<HTMLVideoElement>) {
-    const r = e.currentTarget.getBoundingClientRect()
-    const point = { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }
+    const video = e.currentTarget
+    if (!video.videoWidth || !video.videoHeight) return
+    // object-fit: contain оставляет поля. Координаты фокуса относятся только к изображению.
+    const r = video.getBoundingClientRect()
+    const scale = Math.min(r.width / video.videoWidth, r.height / video.videoHeight)
+    const x = (e.clientX - r.left - r.width / 2) / (video.videoWidth * scale) + 0.5
+    const y = (e.clientY - r.top - r.height / 2) / (video.videoHeight * scale) + 0.5
+    if (x < 0 || y < 0 || x > 1 || y > 1) return
+    const point = { x, y }
     // не все телефоны умеют фокус по нажатию — тогда просто ничего не делаем
     await trackRef.current
       ?.applyConstraints({ advanced: [{ pointsOfInterest: [point], focusMode: 'single-shot' } as MediaTrackConstraintSet] })
@@ -150,7 +214,12 @@ export function CameraView({
           <Icon name="close" />
         </button>
         <b style={{ flex: 1, fontWeight: 500 }}>{title}</b>
-        <span style={{ fontSize: 13, opacity: 0.85, paddingRight: 8 }}>Снято: {shots}</span>
+        <div style={{ fontSize: 13, textAlign: 'right', paddingRight: 8, textShadow: '0 1px 3px #000' }}>
+          <div>Снято: {shots}</div>
+          {camera === undefined ? !error && 'Настройка камеры…' : (
+            <div>{camera ? 'Фото' : 'Кадр из видео'}{resolution && ' · ' + resolution}</div>
+          )}
+        </div>
       </div>
 
       {capturing && (
@@ -186,9 +255,11 @@ export function CameraView({
         </div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 20 }}>
           <div style={{ width: 60, height: 56, borderRadius: 12, overflow: 'hidden', border: lastUrl ? '2px solid #fff' : 0 }}>
-            {lastUrl && <img src={lastUrl} alt="Последний снимок" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />}
+            {lastUrl && <img key={lastUrl} src={lastUrl} alt="Последний снимок"
+              onLoad={({ currentTarget: img }) => setResolution(`${img.naturalWidth}×${img.naturalHeight}`)}
+              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />}
           </div>
-          <button className="shutter" aria-label="Снять" onClick={shoot} disabled={capturing}>
+          <button className="shutter" aria-label="Снять" onClick={shoot} disabled={capturing || camera === undefined}>
             <span />
           </button>
           <button className="cam-alt" aria-label="Обычная камера, лучше качество" onClick={onSystemCamera}>
