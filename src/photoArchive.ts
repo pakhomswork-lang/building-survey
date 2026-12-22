@@ -66,57 +66,29 @@ export async function prepareArchive(projectId: string) {
 export type Archive = Awaited<ReturnType<typeof prepareArchive>>
 
 // Один декодированный лист на все его точки. Поля оставляют место метке даже в углу.
-async function plan(bitmap: ImageBitmap, name: string, { point, number }: Series) {
+async function plan(bitmap: ImageBitmap, point: Point) {
   const scale = 2400 / Math.max(bitmap.width, bitmap.height)
   const w = Math.max(1, Math.round(bitmap.width * scale))
   const h = Math.max(1, Math.round(bitmap.height * scale))
   const canvas = document.createElement('canvas')
-  canvas.width = Math.max(1000, w + 160)
-  canvas.height = h + 280
-  const left = (canvas.width - w) / 2
+  const margin = 20
+  canvas.width = w + margin * 2
+  canvas.height = h + margin * 2
   const ctx = canvas.getContext('2d')!
   ctx.fillStyle = '#fff'
   ctx.fillRect(0, 0, canvas.width, canvas.height)
-  ctx.drawImage(bitmap, left, 200, w, h)
-  ctx.fillStyle = '#192435'
-  ctx.fillRect(0, 0, canvas.width, 120)
-  ctx.fillStyle = '#fff'
-  ctx.textBaseline = 'middle'
-  ctx.font = 'bold 52px sans-serif'
-  ctx.fillText('Точка ' + number, 54, 62, 340)
-  ctx.font = '42px sans-serif'
-  ctx.fillText(name, 430, 62, canvas.width - 480)
+  ctx.drawImage(bitmap, margin, margin, w, h)
 
-  // Центр кольца — точное место съёмки. Номер выносим в сторону от точки.
-  const x = left + w * point.x / 100
-  const y = 200 + h * point.y / 100
-  const dx = point.x > 50 ? -102 : 102
-  const dy = point.y > 50 ? -82 : 82
-  const red = '#d31a23'
-  ctx.translate(x, y)
+  // Белая окантовка отделяет точку от тёмных линий чертежа.
+  const x = margin + w * point.x / 100
+  const y = margin + h * point.y / 100
   ctx.beginPath()
-  ctx.arc(0, 0, 38, 0, Math.PI * 2)
-  ctx.moveTo(dx * .29, dy * .29)
-  ctx.lineTo(dx, dy)
+  ctx.arc(x, y, 14, 0, Math.PI * 2)
+  ctx.fillStyle = '#d31a23'
+  ctx.fill()
   ctx.strokeStyle = '#fff'
-  ctx.lineWidth = 19
+  ctx.lineWidth = 3
   ctx.stroke()
-  ctx.strokeStyle = red
-  ctx.lineWidth = 10
-  ctx.stroke()
-  for (const [cx, cy, r] of [[0, 0, 10], [dx, dy, 48]]) {
-    ctx.beginPath()
-    ctx.arc(cx, cy, r, 0, Math.PI * 2)
-    ctx.fillStyle = red
-    ctx.fill()
-    ctx.strokeStyle = '#fff'
-    ctx.lineWidth = 5
-    ctx.stroke()
-  }
-  ctx.textAlign = 'center'
-  ctx.fillStyle = '#fff'
-  ctx.font = 'bold 52px sans-serif'
-  ctx.fillText(String(number), dx, dy + 3, 80)
   try {
     return await new Promise<Blob>((resolve, reject) =>
       canvas.toBlob(b => b ? resolve(b) : reject(new Error('Не удалось создать план')), 'image/jpeg', 0.9),
@@ -146,7 +118,7 @@ export async function exportPhotos(
           signal.throwIfAborted()
           const prefix = `${page.name}/${folders[series.type]}/Т${pad(series.number)}_`
           if (bitmap) {
-            if (lastPoint !== series.point.id || !cover) cover = await plan(bitmap, page.name, series)
+            if (lastPoint !== series.point.id || !cover) cover = await plan(bitmap, series.point)
             lastPoint = series.point.id
             yield { name: prefix + '0000_План.jpg', data: cover }
           }
